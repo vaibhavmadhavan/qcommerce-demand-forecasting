@@ -1,0 +1,39 @@
+[project]
+name = "qcommerce"
+version = "0.1.0"
+description = "Deep demand forecasting and replenishment for quick commerce, on FreshRetailNet-50K."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Vaibhav Madhavan" }]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "huggingface-hub>=0.26",
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "pyarrow>=17",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/qcommerce"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
