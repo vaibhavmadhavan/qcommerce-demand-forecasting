@@ -16,7 +16,7 @@ Quick-commerce and grocery dark stores sell perishables. Over-ordering means was
 ## 3. Success criteria
 
 - Headline metric: **cost per store-SKU-day** against the LightGBM baseline.
-- If deep models don't win overall, report it and show where they do (for example sparse or new SKUs).
+- If deep models don't win overall, report it and show where they do. Segments are fixed in `docs/decisions.md` (D10); "sparse" SKUs barely exist in this data (0.1% of series), so a low-volume tier and simulated cold-start SKUs replace sparse and new SKUs.
 - One model ported to TensorFlow/Keras and evaluated under the same protocol.
 - ONNX export, batch inference service, latency and throughput benchmark.
 - Repo ships: MIT license, quickstart, CI, Docker, tests, README with results table and documented failure cases, 2-3 minute demo video.
@@ -43,7 +43,7 @@ Estimate demand during stockout hours. Compare against (a) dropping stockout hou
 - **Baselines (mandatory):** seasonal-naive; LightGBM (LightGBM-style models won the M5 accuracy track, so this is a real bar).
 - **Deep global models (PyTorch):** for example N-HiTS, TFT or DeepAR, with quantile outputs.
 - **TensorFlow/Keras port** of one model, under the same evaluation.
-- **Validation:** time-based splits only; features available only as of prediction time. Test = official `eval` split (2024-06-26 to 07-02), used only for final results. Validation = 3 rolling-origin 7-day folds inside `train`, the last ending 2024-06-25.
+- **Validation:** time-based splits only; features available only as of prediction time. Test = official `eval` split (2024-06-26 to 07-02), used only for final results. Validation = rolling-origin 7-day folds inside `train`, the last ending 2024-06-25: 3 for tuning, 6 for the final comparison. Rules in `docs/decisions.md`.
 
 ### 5.3 Decision layer
 Newsvendor with a perishability cost: quantile forecasts → order quantities. Score waste, lost sales and fill rate, not just forecast error.
@@ -63,6 +63,7 @@ Newsvendor with a perishability cost: quantile forecasts → order quantities. S
 qcommerce-demand-forecasting/
 ├── README.md, LICENSE, plan.md, Dockerfile, pyproject.toml
 ├── .github/workflows/
+├── docs/                        # brief, decisions, data assessment, pipeline, risks, findings, model card, runbook
 ├── scripts/download_data.py     # Hugging Face download, never committed
 ├── src/qcommerce/
 │   ├── data/                    # loading, splits, feature building
@@ -86,6 +87,8 @@ qcommerce-demand-forecasting/
 ### Milestone 1: data and baselines
 - [x] Repo scaffold: license, CI, Docker, README skeleton (2026-12-15)
 - [x] Download script and time-based splits (2026-12-15)
+- [x] Planning docs drafted in `docs/` (2026-12-16)
+- [x] Review and accept `docs/decisions.md` (evaluation rules, before any results) (2026-12-16)
 - [ ] EDA of stockout patterns
 - [ ] Seasonal-naive and LightGBM baselines; newsvendor cost evaluation in place from day one
 
@@ -95,7 +98,7 @@ qcommerce-demand-forecasting/
 ### Milestone 3: deep models
 - [ ] PyTorch global model(s) with quantile outputs
 - [ ] Keras port of one model under the same evaluation
-- [ ] Results table, including segments (sparse and new SKUs)
+- [ ] Results table, including segments (D10: volume tier, stockout exposure, day type, promotion, category, simulated cold start)
 
 ### Milestone 4: production
 - [ ] MLflow, ONNX export, batch inference service
@@ -104,6 +107,8 @@ qcommerce-demand-forecasting/
 - [ ] Failure cases, demo video
 
 ## 9. Risks
+
+Full register with early warnings and fallbacks: `docs/risks.md`. The main ones:
 
 - **Compute:** the data is small, but deep-model training on MPS may be slow or hit unsupported ops; subsample for iteration and fall back to Colab Pro.
 - **Deep models may not beat LightGBM:** report honestly and show segment-level wins.

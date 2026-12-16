@@ -4,7 +4,7 @@
 
 Forecasting demand for perishables in quick-commerce dark stores, and turning those forecasts into order quantities scored in cost terms: waste, lost sales and fill rate.
 
-> **Status:** work in progress. Milestone 1 (data and baselines) has started. See [plan.md](plan.md).
+> **Status:** work in progress. Milestone 1 (data and baselines) has started. See [plan.md](plan.md), the [project brief](docs/brief.md) and the [evaluation rules](docs/decisions.md).
 
 ## The problem
 
@@ -42,6 +42,8 @@ docker run --rm qcommerce
 ## Repository layout
 
 ```
+docs/                      Brief, evaluation decisions, data assessment, pipeline
+                           diagrams, risks, findings log, model card, runbook
 scripts/download_data.py   Download the dataset (never committed)
 src/qcommerce/
   data/                    Loading, time-based splits, features
