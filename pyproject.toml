@@ -16,6 +16,9 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "ipykernel>=7.4.0",
+    "jupyterlab>=4.7.0",
+    "matplotlib>=3.11.2",
     "pytest>=8",
     "ruff>=0.8",
 ]
@@ -34,6 +37,8 @@ addopts = "-ra"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Exploratory notebooks are for looking at data; reusable logic lives in src/ and is linted there.
+extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

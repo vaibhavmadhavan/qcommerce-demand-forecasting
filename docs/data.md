@@ -30,7 +30,12 @@ What the data contains, how clean it is, and what it can and can't support. Numb
 - **`hours_stock_status`:** 1 = out of stock, per hour, index 0 = 00:00-01:00.
 - **`stock_hour6_22_cnt`:** out-of-stock hours from 06:00 to 22:00 (hourly indices 6..21). It matches the hourly flags exactly.
 - **`discount`:** price ratio; 1.0 = full price, 0.9 = 10% off.
-- **`holiday_flag`:** 1 on weekends **and** public holidays (Qingming 4-6 April, Labour Day 1-5 May, Dragon Boat 10 June). It is not a public-holiday-only flag.
+- **`holiday_flag`:** 1 on weekends **and** public holidays (Qingming 4-6 April, Labour Day 1-5 May, Dragon Boat 10 June); it is not a public-holiday-only flag. It is **inconsistent on makeup working days**, Sundays and Saturdays worked under China's 2024 holiday schedule:
+  - 7 April: 0 (correct).
+  - 28 April: 1 (wrong).
+  - 11 May: 1 (wrong).
+
+  Sales on those days look like working days ([findings](findings.md#2026-12-20-stockout-eda-sections-1-2-grain-daily-demand)).
 - **`activity_flag`:** a promotion or marketing activity is running; 37.5% of days.
 - **Weather** (`precpt`, `avg_temperature`, `avg_humidity`, `avg_wind_level`): varies between stores in the same city on the same day, so it is probably local to each store.
 
@@ -88,6 +93,13 @@ What the data contains, how clean it is, and what it can and can't support. Numb
 - **Latent demand recovery:** applied only to hours 06:00-22:00. Night-time stockout flags are ignored.
 - **Discount outliers:** clip values above 1.0 to 1.0, keep discount = 0 rows, and add a flag feature for them. Revisit after the stockout analysis.
 - **Units:** keep normalized units everywhere; report results as relative differences.
+- **Calendar:** do not use `holiday_flag` as a feature. Derive calendar features from the date and the official 2024 holiday schedule, kept as a small table in code with tests:
+  - `day_of_week`
+  - `is_public_holiday`: official days off in the holiday breaks: 4-6 April, 1-5 May and 8-10 June.
+  - `is_makeup_workday`: 7 April, 28 April and 11 May.
+  - `is_day_off`: a weekend or public holiday that is not a makeup working day.
+
+  No public holidays or makeup working days fall in the test week (26 June to 2 July). `holiday_flag` is kept in the raw data for reference only.
 
 ## Open questions for the stockout analysis
 
