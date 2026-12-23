@@ -14,6 +14,8 @@ build/
 /mlruns/
 /mlartifacts/
 *.onnx
+# Figures: written by the notebooks when they run
+/reports/figures/
 
 # Notebooks
 .ipynb_checkpoints/
