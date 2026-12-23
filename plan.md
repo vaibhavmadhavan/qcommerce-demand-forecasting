@@ -31,7 +31,7 @@ Quick-commerce and grocery dark stores sell perishables. Over-ordering means was
 - Downloaded by script, never committed.
 - Size (checked 2026-12-15): two Parquet files, `train` 4.5M rows (106 MB) and `eval` 350K rows (8 MB). One row = one store-SKU-day with 24-hour arrays `hours_sale` and `hours_stock_status`; 90 train days + 7 eval days per series, about 116M hourly points. Other columns: store/city/category/product IDs, `dt`, `sale_amount`, `stock_hour6_22_cnt`, `discount`, `holiday_flag`, `activity_flag`, weather (`precpt`, `avg_temperature`, `avg_humidity`, `avg_wind_level`).
 - `sale_amount` and `hours_sale` are globally normalized by the authors (dataset README), so costs are in normalized units, not currency.
-- `hours_stock_status`: 1 = out of stock, about 24% of hours. `stock_hour6_22_cnt` counts stockout hours in indices 6..21. Every series has all 97 days. About 3.6% of stockout hours still record sales (partial-hour stockouts).
+- `hours_stock_status`: 1 = out of stock, about 24% of hours. `stock_hour6_22_cnt` counts stockout hours in indices 6..21. Every series has all 97 days. About 2.9% of stockout hours still record a sale (training split, EDA §4; first quoted as 3.6%).
 - Dataset card (checked 2026-12-15): "ready for commercial/non-commercial use", no terms beyond CC BY 4.0. Download pinned to Hugging Face commit `c374e85`.
 
 ## 5. Approach
@@ -53,7 +53,7 @@ Newsvendor with a perishability cost: quantile forecasts → order quantities. S
 - Reproducible training pipeline; MLflow tracking and registry
 - ONNX export; batch inference service
 - Latency and throughput benchmark
-- Drift checks on demand and stockout rates
+- Drift checks on weekly mean demand (recorded and recovered), stockout rate, hidden share, promotion share and mean discount, category share of demand, and segment churn (chosen in EDA §8)
 - **Compute:** train locally on a MacBook Pro (Apple M5, 10-core CPU and GPU, 32 GB, PyTorch MPS). Colab Pro is the backup if a model won't run locally.
 - **Azure:** serving only. Batch inference as a scheduled Azure Container Apps Job. No Azure account yet: create it when Milestone 4 starts, since free-trial credit expires 30 days after sign-up.
 
@@ -89,7 +89,7 @@ qcommerce-demand-forecasting/
 - [x] Download script and time-based splits (2026-12-15)
 - [x] Planning docs drafted in `docs/` (2026-12-16)
 - [x] Review and accept `docs/decisions.md` (evaluation rules, before any results) (2026-12-16)
-- [ ] EDA of stockout patterns
+- [x] EDA of stockout patterns: notebooks 01-05; decision changes accepted (2026-12-23)
 - [ ] Seasonal-naive and LightGBM baselines; newsvendor cost evaluation in place from day one
 
 ### Milestone 2: latent demand

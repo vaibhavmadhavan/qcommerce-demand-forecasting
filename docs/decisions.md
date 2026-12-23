@@ -17,13 +17,13 @@ Data facts quoted here come from [data.md](data.md).
 | D3 | Quantile levels | 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95 | Accepted |
 | D4 | Costs | Waste = 1 per unit; lost sale = 1/3, 1 or 3; **headline 3:1** | Accepted |
 | D5 | Metrics | Cost per store-SKU-day, waste, lost sales, fill rate, pinball loss, WAPE | Accepted |
-| D6 | Demand used for scoring | Two views: fully in-stock days, and all days with reference recovered demand; claims need both | Accepted |
-| D7 | Latent demand method and check | Hourly-profile method first; checked by hiding the last hours of in-stock days | Accepted |
-| D8 | Demand treatments | Recovered, dropped, raw | Accepted |
+| D6 | Demand used for scoring | Two views: fully in-stock days, and all days with reference recovered demand; claims need both; outages of 7+ days left out | Accepted (revised 2026-12-23) |
+| D7 | Latent demand method and check | Hourly profile shrunk towards the product, with a day-level blend; checked by hiding real stockout patterns on in-stock days | Accepted (revised 2026-12-23) |
+| D8 | Demand treatments | Recovered, dropped, raw; full-day outages of 7+ days treated as unavailable | Accepted (revised 2026-12-23) |
 | D9 | Validation and tuning | 3 rolling 7-day folds for tuning, 6 for the final comparison, test week once, equal tuning budgets | Accepted |
-| D10 | Segments | Volume tier, stockout exposure, day type, promotion, category, simulated cold start | Accepted |
+| D10 | Segments | Volume tier, stockout exposure, day type, promotion (discount = 0 excluded), category, simulated cold start | Accepted (revised 2026-12-23) |
 | D11 | Success rule | Deep model must beat LightGBM by at least 3% (5% in a segment), in at least 4 of 6 weeks, on both scoring views | Accepted |
-| D12 | Baselines | Seasonal-naive with residual quantiles; LightGBM, one model per quantile | Accepted |
+| D12 | Baselines | Seasonal-naive with residual quantiles; LightGBM, one model per quantile, with the EDA feature list | Accepted (revised 2026-12-23) |
 | D13 | Reproducibility | Fixed seeds; git commit and data version logged with every result | Accepted |
 | D14 | Production choices | Replay the test week; push images by hand first | Deferred to Milestone 4 |
 
@@ -97,15 +97,35 @@ A claim needs support from **both** views (D11). If they disagree, the result is
 
 **Why:** the in-stock view has no recovery assumptions; the all-days view has no selection bias. Requiring both stops a model, especially one trained on recovered demand, from winning only because of how the yardstick was built.
 
+**Revised 2026-12-23 (from [EDA §4](../notebooks/03_stockouts_hidden_demand.ipynb)):** full-day stockouts in runs of 7 or more days are left out of the all-days view. Their demand can't be estimated from the day itself, and a week or more without stock means the product was not being supplied (D8).
+
 ## D7. Latent demand: method and check
 
-**First method (hourly profile):** for each series, learn the usual share of daily demand that falls in each hour, from fully in-stock days in the fit window. On a stockout day, estimate total demand as in-stock sales divided by the usual share of the in-stock hours, and fill the stockout hours from the profile. Profiles are shrunk towards the store-category average when a series has few clean days.
+**Method (hourly profile).** Recovery fills stockout hours from 06:00 to 22:00 only. It is fitted on each fold's own fit window, and so is the D6 reference recovery.
+
+- **Profile:** the share of a day's selling-hour demand that falls in each hour, learned from fully in-stock days. Each series × day type profile (day type from the corrected calendar) is shrunk towards its product × day type profile, with weight n / (n + 10) on its own, where n is its clean days. Fallbacks: product × day type, then management group × day type.
+- **Day level:** a blend of the day's own estimate (in-stock sales ÷ the profile share of the in-stock hours) and the series' usual level μ (mean selling-hour sales on clean days of the same day type). The weight on the day is s·μ / (s·μ + 2), where s is the in-stock share: the gamma-Poisson posterior mean. When almost nothing is visible, the fill falls back to μ.
+- **Fill:** each stockout hour gets the day level × its profile share. Recovered demand in an hour is the larger of the recorded sales and the fill, so recovery never lowers recorded sales.
+- **Multi-day outages:** full-day stockouts in runs of 7+ days are not recovered (D8).
+
+Implemented in `qcommerce.latent_demand.profiles` and `qcommerce.latent_demand.recovery`.
 
 **Later methods (Milestone 2):** a model-based method, such as LightGBM on hourly data, or the approach in the dataset paper. A method is adopted only if it beats the hourly profile on the check below.
 
-**Check (masking):** on fully in-stock days in the fit window, hide the last *k* selling hours, with *k* drawn from the real distribution of stockout lengths. This mimics the sell-out pattern: 92% of partial stockouts last until closing. Recover the hidden hours and compare with the real sales using WAPE of hidden-hour demand, plus bias (does the method over- or under-fill?).
+**Check (masking):** on fully in-stock days in the fit window, hide **real stockout masks**, drawn from partial-stockout days in the fit window: sell-outs, morning, mid-day and multi-block stockouts in their real proportions. Recover the hidden hours and compare with the real sales, using WAPE of hidden-hour demand plus bias (does the method over- or under-fill?). Results are reported overall, by stockout shape, by volume tier and for promotion days.
 
-**Limit:** masked in-stock days are not identical to real stockout days. Real sell-outs happen on high-demand days. The downstream cost test (D8) is the second check.
+**Limits:**
+
+- Masked in-stock days are not identical to real stockout days: real sell-outs happen on high-demand days. The downstream cost test (D8) is the second check.
+- μ lags the upward trend. The bias grows from -1% in the week after the fit window to -11% six weeks later, which is why recovery is refitted per fold.
+- Low-volume series are under-filled (bias -13% in the masking check).
+- Sell-out days run hotter before they sell out, but on clean days little of a busy morning carries into the rest of the day. The blend already weights the day at least as much as that carry-over supports, so there is no extra demand-level adjustment. Promotion days, where extra demand is planned, are where a higher day weight would matter.
+
+**Revised 2026-12-23 (from [EDA §3-5](../notebooks/02_hourly_profiles.ipynb)).** The original method scaled each day from its in-stock hours alone, shrank profiles towards the store-category average, and was checked by hiding the last *k* hours. The settings above were chosen on 28 Mar to 14 May and confirmed on 15 May to 25 Jun (hidden-hour WAPE 0.516, against 0.667 for day scaling alone). The reasons:
+
+- Series-level hourly shapes are mostly noise, and product × day type predicts them better than store × category.
+- Pure day scaling amplifies noise when few hours are in stock.
+- 15% of partial stockouts are not sell-outs, so the check uses real masks; with them the settings remain best for every shape ([EDA §4](../notebooks/03_stockouts_hidden_demand.ipynb)).
 
 ## D8. Demand treatments
 
@@ -118,6 +138,8 @@ Each forecasting model is trained on three versions of the target:
 | **Raw** | recorded sales as they are |
 
 Latent demand recovery "helps" if the recovered treatment lowers cost against raw under the D11 rule. Milestone 1 baselines use raw only; all three come in Milestone 2.
+
+**Revised 2026-12-23 (from [EDA §4](../notebooks/03_stockouts_hidden_demand.ipynb)):** full-day stockouts in runs of 7 or more consecutive days (0.36% of days, 2% of hidden demand) are treated as unavailable. In the recovered treatment they are left out of the training target, as in the dropped treatment, and they are left out of the all-days scoring view (D6). There is nothing to scale from on those days, and a week or more without stock suggests the product was not being supplied. Only 40 such runs reach the last day of the data, so most are supply gaps rather than delistings. Applied when the demand table is built (Milestone 2), using `qcommerce.data.outages.run_length`.
 
 ## D9. Validation and tuning
 
@@ -139,9 +161,17 @@ Fixed now, before results. Segment membership is computed from the fit window on
 | Volume tier | low / mid / high by the series' mean daily sales (terciles) |
 | Stockout exposure | top quarter of series by stockout rate in selling hours, against the rest |
 | Day type | `holiday_flag` = 1 (weekends and public holidays) against working days |
-| Promotion | discount below 1.0 or `activity_flag` = 1, against neither |
+| Promotion | a discount strictly between 0 and 1, or `activity_flag` = 1, against neither (discount = 0 is a missing value, [data.md](data.md#handling-rules)) |
 | Category | the 7 management groups |
 | Cold start (simulated) | 10% of products, chosen at random with a fixed seed: models see only their last 14 days of history (Milestone 3) |
+
+**Revised 2026-12-23 (from [EDA §7](../notebooks/04_drivers.ipynb)):** discount = 0 no longer counts as a promotion. It is a missing price ratio for the two best-selling products, which the old rule (discount below 1.0) counted as promoted on almost every day. Implemented in `qcommerce.data.segments.is_promotion_day`.
+
+**Reporting rules (added 2026-12-23, from [EDA §8](../notebooks/05_segments_drift_oddities.ipynb)).** These set how D10 is reported and change no definition:
+
+- Membership is recomputed in every fold. About 4-5% of series change volume tier between consecutive folds (18% between the first and last), so segment results are computed per fold and then averaged, never with membership pooled across folds.
+- Volume tier and stockout exposure barely overlap, so they can be read as separate effects. Category overlaps with both, so a category result is shown with its tier and exposure mix.
+- The cold-start sample is 86 whole products in 6,664 series. Products differ widely in reach (median 10 stores, widest 783), so the sample's category mix is off by up to 10 points, and drawing within each category does not fix it. Its bootstrap interval resamples products, not series, and the result is described as these products, not the average product.
 
 **Change from the plan:** the plan names "sparse SKUs" as a segment, but only 0.1% of series have zero sales on more than half their days, so that segment would be nearly empty. It is replaced by the **low-volume tier**. "New SKUs" become the **simulated cold start**, because every product is present throughout the data.
 
@@ -173,7 +203,17 @@ Fixed on 2026-12-16, before any model results exist.
 ## D12. Baselines
 
 - **Seasonal-naive:** the forecast for a day is the value from the same weekday one week earlier. Quantiles are that value plus the series' own residual quantiles from the fit window (each series has 69-83 days of history).
-- **LightGBM:** one global model across all series for each quantile level (quantile loss), with lag, rolling, calendar, discount, promotion, weather and category features. That's 7 models per fold and treatment.
+- **LightGBM:** one global model across all series for each quantile level (quantile loss), with the features below. That's 7 models per fold and treatment.
+
+**Features (added 2026-12-23, from [EDA §7](../notebooks/04_drivers.ipynb)).** Every feature uses only data on or before `fit_end`, so each is usable at every horizon:
+
+- **Calendar:** day of week, `is_day_off`, `is_public_holiday`, `is_makeup_workday` (`qcommerce.data.calendar`); the forecast day's position in the week (1-7).
+- **Promotion:** `discount` (0 treated as missing and set to 1.0, values above 1 clipped), `discount_missing`, `activity_flag`. Treated as known in advance, since promotions are planned and the eval split provides both columns for the test week. Caveat: the recorded discount leans towards 1.0 on days that end with no sales, so it is partly derived from the outcome.
+- **History:** same weekday last week (lag 7) and two weeks back (lag 14), mean of the latest 7 known days, mean of the latest 28 days.
+- **Stockouts:** the series' stockout rate over the latest 7 days (weekly rates correlate 0.42 week to week); the product's recent stockout rate.
+- **Weather (past only):** precipitation on `fit_end` and its 7-day mean. Humidity, temperature and wind carry no past signal and are left out. Low priority: most of the precipitation signal is slow local trend, which Milestone 1 checks by removing it.
+- **Static:** management group, category levels, city, store, product.
+- **Weather features use past weather only:** values dated on or before `fit_end`, never the actual weather of the forecast days, which would not be known when forecasting. The feature leakage tests (D9) cover this.
 
 ## D13. Reproducibility
 
@@ -193,3 +233,9 @@ Fixed on 2026-12-16, before any model results exist.
 |---|---|
 | 2026-12-16 | First draft, all decisions proposed. |
 | 2026-12-16 | Reviewed. D1-D13 accepted; D14 deferred to Milestone 4. Changes from the draft: headline cost scenario 3:1 instead of 1:1 (D4); 6 final-comparison weeks added to the 3 tuning weeks, so the win rule is 4 of 6 weeks (D9, D11). |
+| 2026-12-23 | D12: weather features use past weather only (on or before `fit_end`), so no feature uses information unknown at forecast time. D10 unchanged: day type keeps `holiday_flag`, because its errors on makeup working days (28 April, 11 May) fall outside the scored weeks. |
+| 2026-12-23 | D7 change proposed from EDA §3: profile = series × day type shrunk towards product × day type; day level = blend of day scaling and the series' usual level (c = 2); refit per fold. Awaiting review. |
+| 2026-12-23 | From EDA §4-6: D7 masking check to use real stockout masks; D8 and D6 to treat full-day stockout runs of 7+ days as unavailable; no demand-level adjustment for sell-out days. Awaiting review. |
+| 2026-12-23 | From EDA §7: D10 promotion to exclude discount = 0 (missing price ratio); D12 feature list proposed. Awaiting review. |
+| 2026-12-23 | From EDA §8: D10 reporting notes (per-fold membership, overlaps, cold-start intervals resample products). `cold_start_series` fixed to sample whole products as D10 states; it had sampled series. Awaiting review. |
+| 2026-12-23 | EDA proposals reviewed; all accepted. D7: profile shrunk towards product × day type, day-level blend (c = 2), real-mask check, no extra level adjustment. D6 and D8: full-day outages of 7+ days treated as unavailable. D10: promotion excludes discount = 0, plus reporting rules. D12: feature list, including past precipitation. `is_promotion_day` updated to the new rule. |

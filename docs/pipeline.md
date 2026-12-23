@@ -44,11 +44,12 @@ In Milestone 1 the baselines are trained on **raw** sales only, because latent d
 | Download | `scripts/download_data.py` | Hugging Face, pinned version | `data/raw/{train,eval}.parquet` | 1 | Built |
 | Load | `qcommerce.data.load` | `data/raw/` | DataFrame, sorted by series and date | 1 | Built |
 | Splits | `qcommerce.data.splits` | dates | backtest folds; test = `eval` split | 1 | Built |
-| Stockout analysis | `notebooks/` or `reports/` | raw data | figures, findings for the README | 1 | Next |
+| Calendar, segments, outages | `qcommerce.data.calendar`, `.segments`, `.outages` | dates; raw data and fold | calendar features; D10 membership; full-day run lengths | 1 | Built |
+| Stockout analysis | `notebooks/01`-`05` | raw data | findings for the README; figures in `reports/figures/` (written on each run, not committed) | 1 | Built |
 | Features | `qcommerce.data.features` | demand table, fold | feature matrix per fold | 1 | Planned |
 | Baselines | `qcommerce.baselines` | features | forecast table | 1 | Planned |
 | Newsvendor + cost | `qcommerce.decision` | forecast table, actual demand | orders table, metrics table | 1 | Planned |
-| Latent demand | `qcommerce.latent_demand` | raw hourly data | `data/processed/demand.parquet` | 2 | Planned |
+| Latent demand | `qcommerce.latent_demand` | raw hourly data | `data/processed/demand.parquet` | 2 | Core built (`profiles`, `recovery`); table and masking check planned |
 | Deep models | `qcommerce.models_torch`, `qcommerce.models_tf` | features | forecast table | 3 | Planned |
 | Export + serving | `qcommerce.serving` | trained model | `model.onnx`, batch job outputs | 4 | Planned |
 | Drift checks | `qcommerce.monitoring` | recent data vs training data | drift report | 4 | Planned |
@@ -84,6 +85,8 @@ flowchart LR
     E["Real stockout hours"] --> F["Same method fills them"]
     F --> G[("demand.parquet")]
 ```
+
+The method and its settings come from EDA §3-6. `qcommerce.latent_demand.recovery.hidden_demand` fills each stockout hour from an hourly profile (the series' own, shrunk towards its product's) and a day level (a blend of the day's visible sales and the series' usual level). It never lowers recorded sales. The masking check hides real stockout patterns taken from partial-stockout days (D7).
 
 The second check is downstream: does training on recovered demand lower cost per store-SKU-day compared with the dropped and raw treatments?
 
