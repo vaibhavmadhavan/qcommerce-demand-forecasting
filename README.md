@@ -32,6 +32,19 @@ uv run python scripts/download_data.py   # download the dataset (~115 MB) to dat
 uv run pytest                            # run the tests
 ```
 
+Reproduce the Milestone 1 baselines on the 6 validation weeks:
+
+```bash
+uv run python -m qcommerce.run seasonal_naive                # seasonal-naive forecasts
+uv run python -m qcommerce.baselines.tune_lightgbm search    # LightGBM tuning: long, resumable
+uv run python -m qcommerce.baselines.tune_lightgbm select    # writes configs/lightgbm.json
+uv run python -m qcommerce.run lightgbm                      # LightGBM forecasts
+uv run python -m qcommerce.evaluate --compare lightgbm seasonal_naive
+uv run mlflow ui --backend-store-uri sqlite:///mlruns/mlflow.db   # browse tracked runs
+```
+
+The chosen LightGBM settings are committed in `configs/lightgbm.json`, so the tuning steps can be skipped. Forecasts and metrics are written to `artifacts/` (not committed); the results notebook `notebooks/06_baseline_results.ipynb` reads them.
+
 With Docker:
 
 ```bash
@@ -44,14 +57,18 @@ docker run --rm qcommerce
 ```
 docs/                      Brief, evaluation decisions, data assessment, pipeline
                            diagrams, risks, findings log, model card, runbook
+notebooks/                 Stockout EDA (01-05) and baseline results (06)
+configs/                   Chosen model settings (LightGBM, from tuning)
 scripts/download_data.py   Download the dataset (never committed)
 src/qcommerce/
-  data/                    Loading, time-based splits, features
-  latent_demand/           Stockout demand recovery
+  data/                    Loading, time-based splits, calendar, segments, features
+  latent_demand/           Stockout demand recovery; demand used for scoring
   baselines/               Seasonal-naive, LightGBM
   models_torch/            Deep global models (PyTorch)
   models_tf/               Keras port
-  decision/                Newsvendor order quantities, cost metrics
+  decision/                Newsvendor order quantities, cost metrics, model comparison
+  run.py, evaluate.py      Forecast a fold set; score forecasts and compare models
+  tracking.py              MLflow run records (commit, data version, fold, seed)
   serving/                 ONNX export, batch inference
   monitoring/              Drift checks
 benchmarks/                Latency and throughput

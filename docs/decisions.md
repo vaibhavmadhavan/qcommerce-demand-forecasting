@@ -152,6 +152,11 @@ Latent demand recovery "helps" if the recovered treatment lowers cost against ra
 - **Leakage:** features use only data dated on or before `fit_end`; the feature code is tested for this, as the splits already are.
 - **Uncertainty:** 95% bootstrap confidence intervals for cost differences, resampling store-SKU series, plus the week-to-week spread.
 
+**Applied in Milestone 1 (added 2026-12-24):**
+
+- **Test week timing:** every model, the Milestone 1 baselines included, is scored on the test week together, once, at the final comparison at the end of Milestone 3. Milestone 1 results come from the 6 final-comparison weeks.
+- **How LightGBM is tuned** (`qcommerce.baselines.tune_lightgbm`): 20 random configurations drawn with a fixed seed, each run on the 3 tuning folds. For each quantile level, the configuration with the lowest pinball loss at that level, averaged over the two D6 views and the 3 weeks, is chosen. For the 0.25, 0.5 and 0.75 models this is the same as choosing by newsvendor cost, since cost = (cu + co) × pinball loss at the critical ratio. Within a fold, early stopping uses the last 7 days of the fit window, then the model is refitted on the whole fit window with the same number of rounds. Deep models get the same budget and the same criterion.
+
 ## D10. Segments
 
 Fixed now, before results. Segment membership is computed from the fit window only.
@@ -190,6 +195,13 @@ Fixed on 2026-12-16, before any model results exist.
 
 **A segment win** needs the same conditions within a D10 segment, with a margin of **at least 5%**.
 
+**How the conditions are checked (added 2026-12-24)** in `qcommerce.decision.compare.d11_verdict`:
+
+- A difference is total challenger cost ÷ total baseline cost − 1 over the same store-SKU-days. Pooled over the 6 weeks for condition 1, per week for condition 2.
+- Condition 4 is checked in each view, and the interval must lie below zero: an interval excluding zero on the wrong side is a loss, not a win.
+- Condition 5: the pooled difference is at most 0 in each view, at 1:1 and at 1:3.
+- Condition 6 is checked at the final comparison, the only time the test week is used.
+
 **Latent demand recovery helps** if the recovered treatment beats raw for LightGBM under conditions 1 to 4.
 
 **Other targets:**
@@ -215,11 +227,14 @@ Fixed on 2026-12-16, before any model results exist.
 - **Static:** management group, category levels, city, store, product.
 - **Weather features use past weather only:** values dated on or before `fit_end`, never the actual weather of the forecast days, which would not be known when forecasting. The feature leakage tests (D9) cover this.
 
+**Weather check result (added 2026-12-25).** The chosen settings were rerun on the three tuning weeks without the two precipitation features. Mean pinball loss was 0.10942 with them and 0.10974 without, so weather lowers loss by 0.3%. The gain is small but points the same way in all three weeks (0.1-0.3%) and in both views. It held in 24 of 42 level × week × view cells, and at five of the seven levels. **Weather is kept.** The chosen settings and full tuning scores are in `configs/lightgbm.json`.
+
 ## D13. Reproducibility
 
 - Random seeds fixed and recorded.
 - Every result row records the git commit, dataset version (`c374e85`), model settings and fold.
 - Runs are tracked in MLflow from Milestone 1; results tables are generated from tracked runs, never typed by hand.
+- **Implemented (2026-12-24)** in `qcommerce.tracking`: runs are stored locally in `mlruns/mlflow.db` (gitignored). Each run is tagged with the git commit, whether the working tree had uncommitted changes, and the dataset revision. The fold dates, seed and settings are recorded as parameters. Results that are reported are produced from committed code.
 
 ## D14. Production choices (deferred to Milestone 4)
 
@@ -239,3 +254,5 @@ Fixed on 2026-12-16, before any model results exist.
 | 2026-12-23 | From EDA §7: D10 promotion to exclude discount = 0 (missing price ratio); D12 feature list proposed. Awaiting review. |
 | 2026-12-23 | From EDA §8: D10 reporting notes (per-fold membership, overlaps, cold-start intervals resample products). `cold_start_series` fixed to sample whole products as D10 states; it had sampled series. Awaiting review. |
 | 2026-12-23 | EDA proposals reviewed; all accepted. D7: profile shrunk towards product × day type, day-level blend (c = 2), real-mask check, no extra level adjustment. D6 and D8: full-day outages of 7+ days treated as unavailable. D10: promotion excludes discount = 0, plus reporting rules. D12: feature list, including past precipitation. `is_promotion_day` updated to the new rule. |
+| 2026-12-24 | Milestone 1 rules agreed: D9 test week used once for all models at the end of Milestone 3; LightGBM tuned per quantile level on pinball loss averaged over both D6 views and the 3 tuning weeks. D11: how each condition is checked. D13: MLflow tracking implemented. Data formats between stages accepted ([pipeline.md](pipeline.md#5-data-formats-between-stages)). |
+| 2026-12-25 | D12: LightGBM tuned (20 settings, 3 tuning weeks, settings chosen per quantile level); weather check passed, precipitation features kept. |

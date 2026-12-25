@@ -2,8 +2,8 @@
 
 How data moves through the project, from the raw download to scored order quantities and, in Milestone 4, a scheduled batch job.
 
-- **Built:** download script, loader, time-based splits.
-- **Planned:** everything else. Module and file names for planned parts are proposals and may change.
+- **Built (Milestone 1):** download, loading, splits, calendar and segments, the stockout EDA, scoring demand, features, both baselines, the newsvendor and cost evaluation, and experiment tracking.
+- **Planned:** the rest. Module and file names for planned parts are proposals and may change.
 - **D1-D14** refer to the evaluation and design rules in [decisions.md](decisions.md).
 
 ## 1. Overview
@@ -46,9 +46,12 @@ In Milestone 1 the baselines are trained on **raw** sales only, because latent d
 | Splits | `qcommerce.data.splits` | dates | backtest folds; test = `eval` split | 1 | Built |
 | Calendar, segments, outages | `qcommerce.data.calendar`, `.segments`, `.outages` | dates; raw data and fold | calendar features; D10 membership; full-day run lengths | 1 | Built |
 | Stockout analysis | `notebooks/01`-`05` | raw data | findings for the README; figures in `reports/figures/` (written on each run, not committed) | 1 | Built |
-| Features | `qcommerce.data.features` | demand table, fold | feature matrix per fold | 1 | Planned |
-| Baselines | `qcommerce.baselines` | features | forecast table | 1 | Planned |
-| Newsvendor + cost | `qcommerce.decision` | forecast table, actual demand | orders table, metrics table | 1 | Planned |
+| Panel | `qcommerce.data.panel` | daily rows | series × day matrices | 1 | Built |
+| Features | `qcommerce.data.features` | panel, fold | D12 features for training examples and the forecast week | 1 | Built |
+| Baselines | `qcommerce.baselines` (`seasonal_naive`, `lightgbm`, `tune_lightgbm`); run with `qcommerce.run` | panel, features; `configs/lightgbm.json` | forecast table | 1 | Built |
+| Scoring demand | `qcommerce.latent_demand.reference` | raw hourly data, fold | scoring demand table (D6) | 1 | Built |
+| Newsvendor + cost | `qcommerce.decision` (`newsvendor`, `metrics`, `compare`); run with `qcommerce.evaluate` | forecast table, scoring demand | metrics table, D11 comparison | 1 | Built |
+| Tracking | `qcommerce.tracking` | every run | MLflow store `mlruns/` | 1 | Built |
 | Latent demand | `qcommerce.latent_demand` | raw hourly data | `data/processed/demand.parquet` | 2 | Core built (`profiles`, `recovery`); table and masking check planned |
 | Deep models | `qcommerce.models_torch`, `qcommerce.models_tf` | features | forecast table | 3 | Planned |
 | Export + serving | `qcommerce.serving` | trained model | `model.onnx`, batch job outputs | 4 | Planned |
@@ -69,7 +72,7 @@ flowchart TD
     G --> H[("metrics table<br/>model x fold x segment")]
 ```
 
-**Leakage rule:** nothing dated after `fit_end` may reach steps B or C. This covers lag features, rolling averages, scaling statistics and target encodings. `tests/test_splits.py` already checks the split itself; feature code gets the same kind of test.
+**Leakage rule:** nothing dated after `fit_end` may reach steps B or C. This covers lag features, rolling averages, scaling statistics and target encodings. `tests/test_splits.py` checks the split itself, `tests/test_features.py` checks that no feature changes when anything dated after the origin changes, and `tests/test_baselines.py` does the same for seasonal-naive.
 
 **Test week:** used once, at the end, for the reported results. Model and parameter choices are made on the validation folds only.
 
@@ -90,11 +93,25 @@ The method and its settings come from EDA §3-6. `qcommerce.latent_demand.recove
 
 The second check is downstream: does training on recovered demand lower cost per store-SKU-day compared with the dropped and raw treatments?
 
-## 5. Data formats between stages (proposed)
+## 5. Data formats between stages
 
-All tables are long format, one row per store-SKU-day (plus model and fold where relevant), saved as Parquet.
+Accepted for Milestone 1 on 2026-12-24. All tables are long format, saved as Parquet. A fold is labelled by its last fit day, for example `2024-05-14`, so a fold that is in both the tuning and the final set has one label.
 
-**Demand table** (`data/processed/demand.parquet`)
+**Scoring demand table** (`data/processed/scoring/<fold>.parquet`; Milestone 1, D6)
+
+One row per store-SKU-day of the fold's validation week.
+
+| Column | Meaning |
+|---|---|
+| `store_id`, `product_id`, `dt` | series and day |
+| `fold` | fold label |
+| `sales` | recorded 24-hour `sale_amount` |
+| `in_stock` | no stockout hours from 06:00 to 22:00; these rows form the in-stock view |
+| `demand_all_days` | `sales` plus the reference recovery of hidden demand, fitted on the fold's fit window |
+| `long_outage` | in a full-day stockout run of 7+ days; left out of the all-days view (D8) |
+| `is_promotion_day`, `day_type` | day-level segments (D10) |
+
+**Demand table** (`data/processed/demand.parquet`; Milestone 2)
 
 | Column | Meaning |
 |---|---|
@@ -106,28 +123,33 @@ All tables are long format, one row per store-SKU-day (plus model and fold where
 
 **Forecast table** (`artifacts/forecasts/<model>/<fold>.parquet`)
 
+One row per store-SKU and target day: 50,000 × 7 = 350,000 rows per fold.
+
 | Column | Meaning |
 |---|---|
 | `store_id`, `product_id`, `dt` | series and target day |
-| `model`, `fold`, `treatment` | which model, fold and demand treatment |
-| `q0.05`, `q0.1`, `q0.25`, `q0.5`, `q0.75`, `q0.9`, `q0.95` | forecast quantiles (D3 in `decisions.md`) |
+| `horizon` | days ahead of the origin `fit_end`, 1-7 (D2) |
+| `model`, `fold`, `treatment` | which model, fold and demand treatment (`raw` in Milestone 1) |
+| `q0.05`, `q0.1`, `q0.25`, `q0.5`, `q0.75`, `q0.9`, `q0.95` | forecast quantiles, sorted so they never cross (D3) |
 
-**Orders table** (`artifacts/orders/<model>/<fold>.parquet`)
-
-| Column | Meaning |
-|---|---|
-| `store_id`, `product_id`, `dt`, `model`, `fold`, `treatment` | keys |
-| `order_qty` | chosen order quantity |
-| `cost_ratio` | lost-sale cost : waste cost used: 3 (headline), 1 or 1/3 (D4) |
+**Orders** are not stored while models are compared. Scoring computes them from the forecast table: the order is the quantile at the critical ratio, 0.75, 0.5 or 0.25 (D4). The Milestone 4 batch job writes an orders table with `store_id`, `product_id`, `dt`, `model`, `order_qty` and `cost_ratio`.
 
 **Metrics table** (`artifacts/metrics/results.parquet`)
 
+One row per combination of the keys. Overall rows have `segment` = `value` = `all`.
+
 | Column | Meaning |
 |---|---|
-| `model`, `fold`, `treatment`, `segment`, `cost_ratio` | keys |
+| `model`, `fold`, `treatment` | which forecasts were scored |
+| `view` | `in_stock` or `all_days` (D6) |
+| `cost_ratio` | lost-sale cost : waste cost: 3 (headline), 1 or 1/3 (D4) |
+| `horizons` | `all` (days 1-7, the headline) or `h1` (day 1 only, D2) |
+| `segment`, `value` | D10 segment and its value, such as `volume_tier` and `low` |
+| `n_days` | store-SKU-days scored |
 | `cost_per_store_sku_day` | headline metric |
-| `waste`, `lost_sales`, `fill_rate` | decision metrics |
-| `pinball_loss`, `wape` | forecast accuracy, for reference |
+| `waste_rate`, `lost_sales_rate`, `fill_rate` | decision metrics (D5) |
+| `pinball_loss`, `wape`, `coverage` | forecast accuracy and the 90% interval check, for reference; the same for every `cost_ratio` |
+| `below_q0.05` … `below_q0.95` | calibration: share of days with demand at or below each quantile, which should be close to the level itself |
 
 ## 6. Production architecture (Milestone 4)
 
