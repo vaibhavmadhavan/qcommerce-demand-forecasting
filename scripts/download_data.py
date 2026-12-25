@@ -14,9 +14,9 @@ from pathlib import Path
 
 from huggingface_hub import hf_hub_download
 
-REPO_ID = "Dingdong-Inc/FreshRetailNet-50K"
-# Dataset version 1.0; Hugging Face commit as of 2026-12-15.
-REVISION = "c374e85975c82816c495acfa904cc55ab14a47d3"
+from qcommerce.data.load import DATASET_REPO as REPO_ID
+from qcommerce.data.load import DATASET_REVISION as REVISION
+
 FILES = ("data/train.parquet", "data/eval.parquet")
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "data" / "raw"
 

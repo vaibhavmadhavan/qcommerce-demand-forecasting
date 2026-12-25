@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from qcommerce.data.splits import Fold, backtest_folds, split_frame
+from qcommerce.data.splits import Fold, backtest_folds, fold_set, split_frame
 
 
 def daily_frame(start="2024-03-28", days=90, series=3) -> pd.DataFrame:
@@ -56,3 +56,17 @@ def test_invalid_fold_rejected():
     day = pd.Timestamp("2024-06-01")
     with pytest.raises(ValueError):
         Fold(fit_end=day, val_start=day, val_end=day)
+
+
+def test_fold_label_is_last_fit_day():
+    fold = Fold(pd.Timestamp("2024-05-14"), pd.Timestamp("2024-05-15"), pd.Timestamp("2024-05-21"))
+    assert fold.label == "2024-05-14"
+
+
+def test_tuning_folds_are_the_last_final_folds():
+    dates = daily_frame()["dt"]
+    tuning, final = fold_set(dates, "tuning"), fold_set(dates, "final")
+    assert len(tuning) == 3 and len(final) == 6
+    assert tuning == final[3:]
+    with pytest.raises(ValueError, match="unknown fold set"):
+        fold_set(dates, "test")

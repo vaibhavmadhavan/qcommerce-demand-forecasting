@@ -13,6 +13,10 @@ from typing import Literal
 import pandas as pd
 
 DATA_DIR = Path(__file__).resolve().parents[3] / "data" / "raw"
+PROCESSED_DIR = DATA_DIR.parent / "processed"
+DATASET_REPO = "Dingdong-Inc/FreshRetailNet-50K"
+# Dataset version 1.0: the Hugging Face commit as of 2026-12-15. Recorded with every result (D13).
+DATASET_REVISION = "c374e85975c82816c495acfa904cc55ab14a47d3"
 
 SERIES_KEYS = ["store_id", "product_id"]
 DATE_COL = "dt"

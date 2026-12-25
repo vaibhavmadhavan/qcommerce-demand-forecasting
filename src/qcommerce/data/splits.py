@@ -30,6 +30,12 @@ class Fold:
         if not self.fit_end < self.val_start <= self.val_end:
             raise ValueError(f"invalid fold: {self}")
 
+    @property
+    def label(self) -> str:
+        """The fold's name: its last fit day, e.g. '2024-05-14'. A fold that is in both
+        the tuning and the final set (D9) has one name."""
+        return self.fit_end.strftime("%Y-%m-%d")
+
 
 def backtest_folds(
     dates: pd.Series | pd.DatetimeIndex,
@@ -67,6 +73,17 @@ def backtest_folds(
             )
         folds.append(Fold(fit_end, val_start, val_end))
     return folds[::-1]
+
+
+# Fold sets (D9): the last 3 weeks for tuning, the last 6 for the final comparison.
+FOLD_SETS = {"tuning": 3, "final": 6}
+
+
+def fold_set(dates: pd.Series | pd.DatetimeIndex, name: str) -> list[Fold]:
+    """The named fold set ('tuning' or 'final') over the training dates."""
+    if name not in FOLD_SETS:
+        raise ValueError(f"unknown fold set {name!r}; choose from {sorted(FOLD_SETS)}")
+    return backtest_folds(dates, n_folds=FOLD_SETS[name])
 
 
 def split_frame(
